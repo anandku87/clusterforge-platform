@@ -257,13 +257,42 @@ export default function CreateCluster() {
           </button>
 
           <button
-            onClick={() => {
-              if (step === 1) setStep(2);
-              else if (step === 2) setStep(3);
-              else {
-                console.log("FINAL CONFIG:", form);
-                alert("Cluster creation started (mock)");
-                router.push("/gke");
+            onClick={async () => {
+              if (step === 1) {
+                setStep(2)
+                return
+              }
+
+              if (step === 2) {
+                setStep(3)
+                return
+              }
+
+              try {
+                console.log("Submitting cluster request:", form)
+                const response = await fetch("/api/cluster/create", {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                  },
+                  body: JSON.stringify(form),
+                })
+
+                const result = await response.json()
+                console.log("Cluster create response:", result)
+
+                if (!response.ok || !result.success) {
+                  window.alert(
+                    result.message || "Cluster creation failed"
+                  )
+                  return
+                }
+
+                window.alert("Cluster created successfully")
+                router.push("/gke")
+              } catch (error) {
+                console.error("Cluster creation error:", error)
+                window.alert("Unable to create cluster. Please try again.")
               }
             }}
             className="px-6 py-2 bg-black text-white rounded"
