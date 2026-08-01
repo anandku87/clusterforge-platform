@@ -1,0 +1,10 @@
+server:
+  port: 8080
+
+application:
+  name: ClusterForge Backend
+  version: 0.1.0
+  environment: development
+
+logging:
+  level: info
