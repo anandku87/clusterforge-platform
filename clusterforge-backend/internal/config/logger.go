@@ -1,16 +1,27 @@
 package config
 
-import "go.uber.org/zap"
+import (
+	"go.uber.org/zap"
+)
 
 var Logger *zap.Logger
 
-func InitLogger() error {
-	var err error
+func InitLogger(cfg LoggingConfig) error {
 
-	Logger, err = zap.NewProduction()
+	var zapConfig zap.Config
+
+	if cfg.Level == "debug" {
+		zapConfig = zap.NewDevelopmentConfig()
+	} else {
+		zapConfig = zap.NewProductionConfig()
+	}
+
+	logger, err := zapConfig.Build()
 	if err != nil {
 		return err
 	}
+
+	Logger = logger
 
 	return nil
 }

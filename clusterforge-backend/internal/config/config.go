@@ -1,37 +1,47 @@
 package config
 
-import "github.com/spf13/viper"
+import (
+	"github.com/spf13/viper"
+)
 
 type Config struct {
-	Server struct {
-		Port int
-	}
-
-	Application struct {
-		Name        string
-		Version     string
-		Environment string
-	}
-
-	Logging struct {
-		Level string
-	}
+	Application ApplicationConfig `mapstructure:"application"`
+	Server      ServerConfig      `mapstructure:"server"`
+	Logging     LoggingConfig     `mapstructure:"logging"`
 }
 
-func LoadConfig() (*Config, error) {
+type ApplicationConfig struct {
+	Name        string `mapstructure:"name"`
+	Version     string `mapstructure:"version"`
+	Environment string `mapstructure:"environment"`
+}
 
-	viper.SetConfigName("config")
-	viper.SetConfigType("yaml")
-	viper.AddConfigPath("./configs")
+type ServerConfig struct {
+	Host string `mapstructure:"host"`
+	Port int    `mapstructure:"port"`
+}
 
-	err := viper.ReadInConfig()
-	if err != nil {
+type LoggingConfig struct {
+	Level string `mapstructure:"level"`
+}
+
+func Load() (*Config, error) {
+
+	v := viper.New()
+
+	v.SetConfigName("config")
+	v.SetConfigType("yaml")
+	v.AddConfigPath("./configs")
+
+	if err := v.ReadInConfig(); err != nil {
 		return nil, err
 	}
 
 	var cfg Config
 
-	err = viper.Unmarshal(&cfg)
+	if err := v.Unmarshal(&cfg); err != nil {
+		return nil, err
+	}
 
-	return &cfg, err
+	return &cfg, nil
 }
