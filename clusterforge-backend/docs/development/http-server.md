@@ -1,3 +1,30 @@
+# ClusterForge HTTP Server
+
+## Overview
+
+The ClusterForge HTTP Server provides the HTTP infrastructure for the backend application.
+
+It is responsible for:
+
+- Creating the HTTP server
+- Configuring the server address
+- Registering HTTP routes
+- Starting the server
+- Serving REST API requests
+- Gracefully shutting down the server
+
+The server is implemented using Go's standard `net/http` package.
+
+---
+
+## Directory Structure
+
+```text
+internal/server/
+├── server.go
+├── router.go
+└── handlers.go
+
 server.go
 
 Responsible for:
@@ -22,19 +49,17 @@ Server Configuration
 The HTTP server obtains its configuration from the ClusterForge Configuration Package.
 
 Example:
-
 server:
   host: localhost
   port: 8080
 
-The server address is constructed dynamically using the configured host and port.
+  The server address is constructed dynamically using the configured host and port.
 
 The application does not hardcode the server address inside the HTTP server implementation.
 
 Server Startup
 
 The HTTP server is started from:
-
 cmd/server/main.go
 
 The startup sequence is:
@@ -47,7 +72,6 @@ Start the HTTP server.
 Log server startup information.
 
 Example:
-
 srv := server.New(cfg)
 
 config.Logger.Info("HTTP Server Starting",
@@ -62,12 +86,12 @@ go func() {
         )
     }
 }()
+
 HTTP Router
 
 The server currently uses Go's standard http.ServeMux.
 
 Routes are registered in:
-
 internal/server/router.go
 
 Current routes:
@@ -126,7 +150,6 @@ HTTP Status:
 200 OK
 
 Example:
-
 {
   "name": "ClusterForge Backend",
   "version": "0.1.0",
@@ -137,6 +160,7 @@ The response values are loaded from the application configuration.
 
 Test
 curl http://localhost:8080/version
+
 Graceful Shutdown
 
 The ClusterForge backend supports graceful HTTP server shutdown.
@@ -155,7 +179,6 @@ SIGTERM is commonly used by container runtimes and Kubernetes when terminating a
 Shutdown Flow
 
 The shutdown lifecycle is:
-
 Application Running
         |
         v
@@ -178,6 +201,7 @@ HTTP Server Shutdown
         |
         v
 Application Exit
+
 Shutdown Timeout
 
 The server uses a 10-second timeout for graceful shutdown.
@@ -185,7 +209,6 @@ The server uses a 10-second timeout for graceful shutdown.
 The timeout prevents the application from waiting indefinitely for an active request to complete.
 
 The shutdown context is created using:
-
 ctx, cancel := context.WithTimeout(
     context.Background(),
     10*time.Second,
@@ -193,12 +216,11 @@ ctx, cancel := context.WithTimeout(
 defer cancel()
 
 The HTTP server is then shut down using:
-
 s.httpServer.Shutdown(ctx)
+
 Signal Handling
 
 The application listens for operating system termination signals:
-
 signal.Notify(
     signalChan,
     syscall.SIGINT,
@@ -206,7 +228,6 @@ signal.Notify(
 )
 
 The application waits for a signal:
-
 <-signalChan
 
 Once a signal is received, the application logs the event and starts graceful shutdown.
@@ -220,7 +241,6 @@ http.ErrServerClosed
 This is expected behavior during normal shutdown and is not treated as an application failure.
 
 The server checks for this condition:
-
 if err := srv.Start(); err != nil && !errors.Is(err, http.ErrServerClosed) {
     config.Logger.Error("Failed to start HTTP server",
         zap.Error(err),
@@ -246,7 +266,6 @@ This allows normal shutdown and actual server failures to be distinguished in ap
 Complete Server Lifecycle
 
 The current HTTP server lifecycle is:
-
                     Application Start
                            |
                            v
@@ -283,6 +302,8 @@ The current HTTP server lifecycle is:
                            |
                            v
                     Clean Application Exit
+
+
 Current Request Flow
 Client
    |
@@ -299,6 +320,7 @@ Router
    |                   |
    v                   v
 HealthHandler     VersionHandler
+
 Verification
 
 The HTTP server was verified using:
@@ -365,31 +387,4 @@ SIGINT handling
 SIGTERM handling
 Graceful HTTP server shutdown
 Shutdown timeout
-Clean application termination
-Current Status
-CF-101.6 – HTTP Server Framework
-Capability	Status
-HTTP server package	Completed
-Router	Completed
-Health endpoint	Completed
-Version endpoint	Completed
-Server startup	Completed
-Configuration integration	Completed
-Structured startup logging	Completed
-SIGINT handling	Completed
-SIGTERM handling	Completed
-Graceful shutdown	Completed
-Shutdown timeout	Completed
-Clean application exit	Completed
-CF-101.8 – Graceful HTTP Server Shutdown
-
-Status: Completed
-
-Implemented:
-
-Signal handling
-Graceful HTTP shutdown
-Shutdown timeout
-Structured shutdown logging
-Expected http.ErrServerClosed handling
 Clean application termination
