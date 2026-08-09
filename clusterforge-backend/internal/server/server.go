@@ -1,8 +1,10 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/anandku87/clusterforge-platform/clusterforge-backend/internal/config"
 )
@@ -26,4 +28,16 @@ func New(cfg *config.Config) *Server {
 // Start starts the HTTP server.
 func (s *Server) Start() error {
 	return s.httpServer.ListenAndServe()
+}
+
+// Shutdown gracefully shuts down the HTTP server.
+func (s *Server) Shutdown() error {
+
+	ctx, cancel := context.WithTimeout(
+		context.Background(),
+		10*time.Second,
+	)
+	defer cancel()
+
+	return s.httpServer.Shutdown(ctx)
 }

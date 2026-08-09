@@ -1,6 +1,12 @@
 package main
 
 import (
+	"errors"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+
 	"github.com/anandku87/clusterforge-platform/clusterforge-backend/internal/config"
 	"github.com/anandku87/clusterforge-platform/clusterforge-backend/internal/server"
 
@@ -49,9 +55,35 @@ func main() {
 		zap.Int("port", cfg.Server.Port),
 	)
 
-	if err := srv.Start(); err != nil {
-		config.Logger.Fatal("Failed to start HTTP server",
+	go func() {
+		if err := srv.Start(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			config.Logger.Error("Failed to start HTTP server",
+				zap.Error(err),
+			)
+		}
+	}()
+
+	// Wait for termination signal
+	signalChan := make(chan os.Signal, 1)
+
+	signal.Notify(
+		signalChan,
+		syscall.SIGINT,
+		syscall.SIGTERM,
+	)
+
+	<-signalChan
+
+	config.Logger.Info("Shutdown signal received")
+
+	// Gracefully shutdown HTTP server
+	if err := srv.Shutdown(); err != nil {
+		config.Logger.Error("HTTP server shutdown failed",
 			zap.Error(err),
 		)
+
+		return
 	}
+
+	config.Logger.Info("HTTP Server stopped")
 }
