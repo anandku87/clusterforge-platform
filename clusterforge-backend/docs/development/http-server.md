@@ -1,390 +1,578 @@
-# ClusterForge HTTP Server
+# ClusterForge Backend – HTTP Server
 
 ## Overview
 
-The ClusterForge HTTP Server provides the HTTP infrastructure for the backend application.
+The ClusterForge backend uses Go's standard `net/http` package to provide the HTTP server layer.
 
-It is responsible for:
+The HTTP server is responsible for:
 
-- Creating the HTTP server
-- Configuring the server address
-- Registering HTTP routes
-- Starting the server
-- Serving REST API requests
-- Gracefully shutting down the server
+- Starting the backend HTTP service
+- Listening on the configured host and port
+- Registering the application router
+- Serving backend API endpoints
+- Supporting graceful shutdown
+- Handling termination signals safely
 
-The server is implemented using Go's standard `net/http` package.
+The HTTP server is intentionally implemented using Go's standard library to keep the initial backend foundation lightweight and easy to maintain.
 
 ---
 
-## Directory Structure
+# Architecture
+
+The current HTTP server flow is:
+
+```text
+                    Application
+                         │
+                         ▼
+                  cmd/server/main.go
+                         │
+                         │ loads configuration
+                         │ initializes logging
+                         ▼
+                  server.New(cfg)
+                         │
+                         ▼
+                   HTTP Server
+                         │
+                         ├── Host
+                         ├── Port
+                         └── Router
+                              │
+                              ▼
+                         API Endpoints
+```
+
+The server configuration is loaded through the configuration package and passed into the server package.
+
+---
+
+# Implementation
+
+The HTTP server implementation is located under:
 
 ```text
 internal/server/
-├── server.go
-├── router.go
-└── handlers.go
+```
 
-server.go
+Current structure:
 
-Responsible for:
+```text
+internal/
+└── server/
+    └── server.go
+```
 
-Creating the HTTP server
-Configuring the server address
-Attaching the HTTP router
-Starting the HTTP server
-Gracefully shutting down the HTTP server
-router.go
+The server package provides the following functionality:
 
-Responsible for:
+- Server creation
+- HTTP server configuration
+- Router integration
+- Server lifecycle management
+- Graceful shutdown support
 
-Creating the HTTP router
-Registering application endpoints
-handlers.go
+---
 
-Contains HTTP request handlers.
+# Server Structure
 
-Server Configuration
+The server is represented using a `Server` structure that contains the underlying Go HTTP server.
 
-The HTTP server obtains its configuration from the ClusterForge Configuration Package.
+Conceptually:
 
-Example:
+```go
+type Server struct {
+    httpServer *http.Server
+}
+```
+
+The underlying `http.Server` is responsible for managing the network listener and HTTP request handling.
+
+---
+
+# Server Creation
+
+The server is created through:
+
+```go
+server.New(cfg)
+```
+
+The configuration object provides the host and port.
+
+The server creates the HTTP address using:
+
+```text
+host:port
+```
+
+For example:
+
+```text
+localhost:8080
+```
+
+or, when running inside a container:
+
+```text
+0.0.0.0:8080
+```
+
+---
+
+# Router Integration
+
+The HTTP server does not directly implement individual API endpoints.
+
+Instead, it receives a router from the server package:
+
+```text
+HTTP Server
+     │
+     ▼
+   Router
+     │
+     ├── /health
+     │
+     └── /version
+```
+
+This separation allows routing and HTTP server lifecycle management to remain independent.
+
+---
+
+# Configuration
+
+The server uses the application configuration defined in:
+
+```text
+configs/config.yaml
+```
+
+Example development configuration:
+
+```yaml
 server:
   host: localhost
   port: 8080
+```
 
-  The server address is constructed dynamically using the configured host and port.
+When running inside Docker, the server must listen on all container interfaces:
 
-The application does not hardcode the server address inside the HTTP server implementation.
+```yaml
+server:
+  host: 0.0.0.0
+  port: 8080
+```
 
-Server Startup
+## Why `0.0.0.0` is required in Docker
 
-The HTTP server is started from:
+Inside a container:
+
+```text
+localhost
+```
+
+refers to the container itself.
+
+When Docker publishes the port:
+
+```bash
+docker run --rm -p 8080:8080 clusterforge-backend:0.1.0
+```
+
+the application must listen on:
+
+```text
+0.0.0.0:8080
+```
+
+to accept traffic forwarded from outside the container.
+
+---
+
+# Starting the Server
+
+The application entry point is:
+
+```text
 cmd/server/main.go
+```
 
-The startup sequence is:
+The startup flow is:
 
-Load application configuration.
-Initialize the logger.
-Create the HTTP server using server.New(cfg).
-Register the configured router.
-Start the HTTP server.
-Log server startup information.
+```text
+Application Start
+       │
+       ▼
+Load Configuration
+       │
+       ▼
+Initialize Logger
+       │
+       ▼
+Create HTTP Server
+       │
+       ▼
+Start Listening
+       │
+       ▼
+Serve HTTP Requests
+```
+
+The server startup is logged using structured logging.
 
 Example:
-srv := server.New(cfg)
 
-config.Logger.Info("HTTP Server Starting",
-    zap.String("address", cfg.Server.Host),
-    zap.Int("port", cfg.Server.Port),
-)
+```text
+HTTP Server Starting
+```
 
-go func() {
-    if err := srv.Start(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-        config.Logger.Error("Failed to start HTTP server",
-            zap.Error(err),
-        )
-    }
-}()
+along with the configured host and port.
 
-HTTP Router
+---
 
-The server currently uses Go's standard http.ServeMux.
+# HTTP Endpoints
 
-Routes are registered in:
-internal/server/router.go
+The current backend provides basic endpoints for validating the HTTP server.
 
-Current routes:
+## Health Endpoint
 
-Method	Endpoint	Purpose
-GET	/health	Returns backend health status
-GET	/version	Returns application information
-Health Endpoint
-Request
+```text
 GET /health
-Purpose
+```
 
-The health endpoint provides a simple indication that the backend service is running.
+Purpose:
 
-It will eventually be used by:
+- Verify that the HTTP server is running.
+- Provide a simple health check for future infrastructure integration.
 
-Kubernetes health probes
-Load balancers
-Monitoring systems
-Platform health checks
-Response
+Test:
 
-HTTP Status:
+```bash
+curl http://localhost:8080/health
+```
 
-200 OK
+Expected response:
 
-Response:
-
+```json
 {
   "status": "UP"
 }
-Test
-curl http://localhost:8080/health
+```
 
-Expected:
+---
 
-{"status":"UP"}
-Version Endpoint
-Request
+## Version Endpoint
+
+```text
 GET /version
-Purpose
+```
 
-The version endpoint exposes basic application information.
+Purpose:
 
-It can be used by:
+- Return application information.
+- Verify that the backend API is responding correctly.
+- Provide a basic mechanism to identify the running application version.
 
-Frontend applications
-CI/CD validation
-Support teams
-Deployment verification
-Troubleshooting
-Response
+Test:
 
-HTTP Status:
+```bash
+curl http://localhost:8080/version
+```
 
-200 OK
+Example response:
 
-Example:
+```json
 {
   "name": "ClusterForge Backend",
   "version": "0.1.0",
   "environment": "development"
 }
+```
 
-The response values are loaded from the application configuration.
+---
 
-Test
-curl http://localhost:8080/version
+# Graceful Shutdown
 
-Graceful Shutdown
+The HTTP server supports graceful shutdown.
 
-The ClusterForge backend supports graceful HTTP server shutdown.
+The application listens for termination signals and shuts down the HTTP server cleanly rather than terminating immediately.
 
-Graceful shutdown is required so the application can safely terminate without abruptly interrupting active HTTP requests.
+The shutdown flow is:
 
-The server handles:
-
-SIGINT
-SIGTERM
-
-SIGINT is normally received when the developer presses Ctrl+C.
-
-SIGTERM is commonly used by container runtimes and Kubernetes when terminating a running application.
-
-Shutdown Flow
-
-The shutdown lifecycle is:
-Application Running
-        |
-        v
-HTTP Server Listening
-        |
-        v
-Receive SIGINT / SIGTERM
-        |
-        v
-Log Shutdown Signal
-        |
-        v
-Stop Accepting New Requests
-        |
-        v
-Allow Active Requests to Complete
-        |
-        v
+```text
+Termination Signal
+       │
+       ▼
+Signal Handler
+       │
+       ▼
+Shutdown Requested
+       │
+       ▼
 HTTP Server Shutdown
-        |
-        v
-Application Exit
+       │
+       ▼
+Existing Requests Allowed to Complete
+       │
+       ▼
+Server Stops
+       │
+       ▼
+Application Exits
+```
 
-Shutdown Timeout
+The implementation uses Go's:
 
-The server uses a 10-second timeout for graceful shutdown.
+```go
+http.Server.Shutdown()
+```
 
-The timeout prevents the application from waiting indefinitely for an active request to complete.
+with a shutdown timeout.
 
-The shutdown context is created using:
-ctx, cancel := context.WithTimeout(
-    context.Background(),
-    10*time.Second,
-)
-defer cancel()
+---
 
-The HTTP server is then shut down using:
-s.httpServer.Shutdown(ctx)
+# Expected Shutdown Behavior
 
-Signal Handling
+When the application receives a termination signal, a message similar to the following is logged:
 
-The application listens for operating system termination signals:
-signal.Notify(
-    signalChan,
-    syscall.SIGINT,
-    syscall.SIGTERM,
-)
-
-The application waits for a signal:
-<-signalChan
-
-Once a signal is received, the application logs the event and starts graceful shutdown.
-
-Handling http.ErrServerClosed
-
-When http.Server.Shutdown() is called, the running HTTP server returns:
-
-http.ErrServerClosed
-
-This is expected behavior during normal shutdown and is not treated as an application failure.
-
-The server checks for this condition:
-if err := srv.Start(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-    config.Logger.Error("Failed to start HTTP server",
-        zap.Error(err),
-    )
-}
-
-This prevents normal shutdown from producing a misleading fatal error.
-
-Graceful Shutdown Logging
-
-When a shutdown signal is received, the application logs:
-
+```text
 Shutdown signal received
+```
 
-After successful shutdown:
+The server then performs a graceful shutdown.
 
-HTTP Server stopped
+The expected Go error:
 
-Unexpected server errors are logged separately.
+```text
+http: Server closed
+```
 
-This allows normal shutdown and actual server failures to be distinguished in application logs.
+is not treated as an application failure when it occurs as part of the intentional shutdown process.
 
-Complete Server Lifecycle
+This distinction is important because `http.ErrServerClosed` is an expected result when the HTTP server is intentionally stopped.
 
-The current HTTP server lifecycle is:
-                    Application Start
-                           |
-                           v
-                  Load Configuration
-                           |
-                           v
-                    Initialize Logger
-                           |
-                           v
-                    Create HTTP Server
-                           |
-                           v
-                     Create Router
-                           |
-                           v
-                    Register Routes
-                           |
-                           v
-                  Start HTTP Server
-                           |
-                           v
-                    Serve Requests
-                           |
-                    SIGINT / SIGTERM
-                           |
-                           v
-                  Shutdown Signal Received
-                           |
-                           v
-                 Graceful HTTP Shutdown
-                           |
-                           v
-                    Server Stopped
-                           |
-                           v
-                    Clean Application Exit
+---
 
+# Local Development
 
-Current Request Flow
-Client
-   |
-   v
-HTTP Server (:8080)
-   |
-   v
-Router
-   |
-   +-------------------+
-   |                   |
-   v                   v
-/health             /version
-   |                   |
-   v                   v
-HealthHandler     VersionHandler
+Start the backend using:
 
-Verification
-
-The HTTP server was verified using:
-
-go fmt ./...
-go build ./...
-
-The application was started using:
-
+```bash
 go run cmd/server/main.go
-Health Endpoint
+```
+
+Expected startup logs include:
+
+```text
+ClusterForge Backend Starting
+Application Information
+Server Configuration
+HTTP Server Starting
+```
+
+The backend should then be available at:
+
+```text
+http://localhost:8080
+```
+
+---
+
+# Local Verification
+
+## Verify Health
+
+```bash
 curl http://localhost:8080/health
+```
 
 Expected:
 
-{"status":"UP"}
-Version Endpoint
+```json
+{
+  "status": "UP"
+}
+```
+
+## Verify Version
+
+```bash
 curl http://localhost:8080/version
+```
 
-Expected response contains:
+Expected response should contain:
 
-Application name
-Application version
-Application environment
-Graceful Shutdown
+```text
+ClusterForge Backend
+0.1.0
+development
+```
 
-The server was tested by pressing:
+---
 
-Ctrl+C
+# Docker Verification
 
-Expected behavior:
+Build the backend:
 
-Shutdown signal received
-HTTP Server stopped
+```bash
+docker build -t clusterforge-backend:0.1.0 .
+```
 
-The application exits cleanly without:
+Run:
 
-exit status 1
+```bash
+docker run --rm -p 8080:8080 clusterforge-backend:0.1.0
+```
 
-The expected:
+Verify:
 
-http: Server closed
+```bash
+curl http://localhost:8080/health
+```
 
-condition is handled internally and is not treated as a fatal error.
+and:
 
-Current Implementation
+```bash
+curl http://localhost:8080/version
+```
 
-The current HTTP server implementation consists of:
+The same HTTP endpoints should work when the backend runs inside the Docker container.
 
-internal/server/
-├── server.go
-├── router.go
-└── handlers.go
+---
 
-The implementation currently supports:
+# Server Lifecycle
 
-HTTP server creation
-Configurable host and port
-Centralized route registration
-Health endpoint
-Version endpoint
-Structured startup logging
-SIGINT handling
-SIGTERM handling
-Graceful HTTP server shutdown
-Shutdown timeout
-Clean application termination
+The complete lifecycle is:
+
+```text
+                Start
+                  │
+                  ▼
+          Load Configuration
+                  │
+                  ▼
+           Initialize Logger
+                  │
+                  ▼
+           Create HTTP Server
+                  │
+                  ▼
+             Start Server
+                  │
+                  ▼
+           Serve HTTP Requests
+                  │
+                  │
+          ┌───────┴────────┐
+          │                │
+          ▼                ▼
+       /health          /version
+          │                │
+          └───────┬────────┘
+                  │
+                  ▼
+         Termination Signal
+                  │
+                  ▼
+        Graceful Shutdown
+                  │
+                  ▼
+              Exit
+```
+
+---
+
+# Design Principles
+
+The HTTP server implementation follows these principles:
+
+### Separation of Concerns
+
+The HTTP server manages server lifecycle and networking.
+
+The router manages endpoint routing.
+
+Individual handlers manage API behavior.
+
+Configuration is handled by the configuration package.
+
+Logging is handled through the centralized logging implementation.
+
+### Configuration Driven
+
+Host and port are not hard-coded into the HTTP server.
+
+They are loaded from application configuration.
+
+### Graceful Lifecycle Management
+
+The server should start cleanly and shut down gracefully when the application receives a termination signal.
+
+### Container Compatibility
+
+The server must be capable of listening on:
+
+```text
+0.0.0.0
+```
+
+when running inside a container.
+
+---
+
+# Current Status
+
+The HTTP server foundation is complete.
+
+Implemented:
+
+- [x] Go HTTP server
+- [x] Configurable host
+- [x] Configurable port
+- [x] Router integration
+- [x] Health endpoint
+- [x] Version endpoint
+- [x] Structured startup logging
+- [x] Graceful shutdown
+- [x] Shutdown timeout
+- [x] Container networking support
+- [x] Docker runtime verification
+
+---
+
+# Future Enhancements
+
+The following capabilities are intentionally deferred to future development stories:
+
+- REST API expansion
+- Request validation
+- Middleware
+- Authentication
+- Authorization
+- Request logging middleware
+- Request ID / correlation ID
+- Error handling middleware
+- API versioning
+- Metrics
+- Tracing
+- Rate limiting
+- OpenAPI specification
+- Production HTTP server hardening
+
+These capabilities will be introduced as the backend evolves beyond the initial foundation.
+
+---
+
+# Related Documentation
+
+Related backend documentation:
+
+```text
+docs/development/
+├── configuration-package.md
+├── http-server.md
+└── docker.md
+```
+
+The HTTP server depends on the configuration and logging foundations implemented earlier in the backend development lifecycle.
