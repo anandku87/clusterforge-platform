@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/anandku87/clusterforge-platform/clusterforge-backend/internal/api/response"
+	"github.com/anandku87/clusterforge-platform/clusterforge-backend/internal/api/validation"
 	"github.com/anandku87/clusterforge-platform/clusterforge-backend/internal/models"
 )
 
@@ -18,6 +19,16 @@ func CreateCluster(w http.ResponseWriter, r *http.Request) {
 			http.StatusBadRequest,
 			"INVALID_REQUEST",
 			"Invalid request body",
+		)
+		return
+	}
+
+	if validationError := validation.ValidateClusterCreateRequest(request); validationError != "" {
+		response.Error(
+			w,
+			http.StatusBadRequest,
+			"VALIDATION_ERROR",
+			validationError,
 		)
 		return
 	}
