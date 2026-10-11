@@ -121,22 +121,99 @@ or, when running inside a container:
 
 # Router Integration
 
-The HTTP server does not directly implement individual API endpoints.
 
-Instead, it receives a router from the server package:
+## Router Integration
 
-```text
-HTTP Server
-     │
-     ▼
-   Router
-     │
-     ├── /health
-     │
-     └── /version
+The HTTP server delegates route registration to the router, while API route registration is maintained in a dedicated package.
+
+### Router Implementation
+
+File: `internal/server/router.go`
+
+The router creates an HTTP request multiplexer and registers both the existing backend endpoints and the versioned API endpoints.
+
+```go
+func NewRouter(cfg *config.Config) http.Handler {
+    mux := http.NewServeMux()
+
+    // Existing backend endpoints
+    mux.HandleFunc("/health", HealthHandler)
+    mux.Handle("/version", VersionHandler(cfg))
+
+    // Versioned API routes
+    routes.Register(mux)
+
+    return mux
+}
 ```
 
-This separation allows routing and HTTP server lifecycle management to remain independent.
+### API Route Registration
+
+File: `internal/api/routes/routes.go`
+
+The API routes are registered centrally:
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/health` | Check API health |
+| GET | `/api/v1/version` | Retrieve API version |
+| POST | `/api/v1/clusters` | Submit a cluster creation request |
+| GET | `/api/v1/clusters/{id}` | Retrieve a cluster by ID |
+
+The `/api/v1/clusters/` route uses the cluster ID in the URL path. A request without an ID returns `400 Bad Request`.
+
+### API Handler Responsibilities
+
+Files:
+- `internal/api/handlers/health.go`
+- `internal/api/handlers/version.go`
+- `internal/api/handlers/clusters.go`
+
+Handlers process HTTP requests, call validation where required, and use the shared response package to format API responses.
+
+The Create Cluster handler currently accepts a validated request and returns `202 Accepted` with a `PENDING` status. It does not yet execute infrastructure provisioning or persist cluster records.
+
+### Request Validation
+
+File: `internal/api/validation/cluster.go`
+
+The Create Cluster API validates the following required fields:
+
+- `name`
+- `environment`
+- `region`
+
+Empty and whitespace-only values are rejected with `400 Bad Request` and the `VALIDATION_ERROR` code. Malformed JSON is rejected with `400 Bad Request` and the `INVALID_REQUEST` code.
+
+### Standard API Responses
+
+File: `internal/api/response/response.go`
+
+Successful API responses use the following structure:
+
+```json
+{
+  "success": true,
+  "data": {
+    "status": "UP"
+  }
+}
+```
+
+Error responses use the following structure:
+
+```json
+{
+  "success": false,
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Cluster name is required"
+  }
+}
+```
+
+The response package centralizes JSON response formatting so API handlers follow a consistent contract.
+
 
 ---
 
